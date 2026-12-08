@@ -1,0 +1,965 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>El Kontrollü Yıldız Avcısı</title>
+  <!-- MediaPipe Hands kütüphaneleri -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+  <!-- Tone.js ses efektleri için -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #050814;
+      --panel: rgba(15, 23, 42, 0.85);
+      --border: rgba(56, 189, 248, 0.3);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --gold: #facc15;
+      --danger: #ef4444;
+      --ok: #22c55e;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+    }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at 50% 0%, #0f172a 0%, var(--bg) 80%);
+      color: var(--text);
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      padding: 12px;
+      overflow-x: hidden;
+    }
+
+    /* Üst Bilgi ve Skor Çubuğu */
+    .hud-bar {
+      width: 100%;
+      max-width: 960px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--panel);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 12px 20px;
+      margin-bottom: 12px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand h1 {
+      font-size: 1.25rem;
+      font-weight: 900;
+      letter-spacing: -0.02em;
+      background: linear-gradient(90deg, #facc15, #38bdf8);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .stats-container {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .stat-pill {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(2, 6, 23, 0.7);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      padding: 6px 14px;
+      border-radius: 12px;
+    }
+
+    .stat-pill .label {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+
+    .stat-pill .value {
+      font-size: 1.35rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .stat-pill.score .value {
+      color: var(--gold);
+    }
+
+    .stat-pill.timer .value {
+      color: var(--accent);
+    }
+
+    .stat-pill.high .value {
+      color: var(--ok);
+    }
+
+    /* Ana Oyun Sahnesi */
+    .stage-wrapper {
+      position: relative;
+      width: 100%;
+      max-width: 960px;
+      aspect-ratio: 16 / 10;
+      max-height: 74vh;
+      background: #030610;
+      border-radius: 20px;
+      border: 2px solid var(--border);
+      overflow: hidden;
+      box-shadow: 0 25px 60px rgba(0, 0, 0, 0.8), 0 0 30px rgba(56, 189, 248, 0.12);
+    }
+
+    video#input-video {
+      display: none;
+    }
+
+    canvas#game-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Başlangıç / Bitiş Arayüzü Katmanı */
+    .overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(5, 8, 20, 0.84);
+      backdrop-filter: blur(8px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+      z-index: 20;
+      transition: opacity 0.25s ease;
+    }
+
+    .overlay.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .overlay-card {
+      max-width: 480px;
+      width: 100%;
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      border-radius: 20px;
+      padding: 28px 24px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7);
+    }
+
+    .overlay h2 {
+      font-size: 1.9rem;
+      font-weight: 900;
+      margin-bottom: 10px;
+      background: linear-gradient(90deg, #facc15, #38bdf8);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .overlay p {
+      color: var(--muted);
+      font-size: 0.92rem;
+      line-height: 1.5;
+      margin-bottom: 20px;
+    }
+
+    .rules-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-bottom: 22px;
+      text-align: left;
+    }
+
+    .rule-item {
+      background: rgba(2, 6, 23, 0.75);
+      border: 1px solid rgba(148, 163, 184, 0.15);
+      border-radius: 12px;
+      padding: 12px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .rule-icon {
+      font-size: 1.6rem;
+    }
+
+    .rule-text strong {
+      display: block;
+      font-size: 0.9rem;
+    }
+
+    .rule-text span {
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+
+    /* Butonlar */
+    .btn-row {
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+      margin-top: 12px;
+    }
+
+    button {
+      padding: 13px 26px;
+      border: none;
+      border-radius: 12px;
+      font-family: inherit;
+      font-size: 0.95rem;
+      font-weight: 800;
+      cursor: pointer;
+      transition: transform 0.1s ease, filter 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    button:hover {
+      filter: brightness(1.1);
+    }
+
+    button:active {
+      transform: scale(0.96);
+    }
+
+    button.primary {
+      background: linear-gradient(135deg, #38bdf8, #0284c7);
+      color: #ffffff;
+      box-shadow: 0 8px 20px rgba(2, 132, 199, 0.45);
+    }
+
+    button.secondary {
+      background: rgba(30, 41, 59, 0.9);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 8px 14px;
+      font-size: 0.82rem;
+    }
+
+    button:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+
+    .status-msg {
+      margin-top: 12px;
+      font-size: 0.82rem;
+      color: var(--accent);
+      min-height: 20px;
+    }
+
+    .error-box {
+      margin-top: 12px;
+      padding: 10px;
+      border-radius: 10px;
+      background: rgba(239, 68, 68, 0.15);
+      border: 1px solid rgba(239, 68, 68, 0.4);
+      color: #fca5a5;
+      font-size: 0.82rem;
+      display: none;
+    }
+
+    /* Alt Kontrol Çubuğu */
+    .bottom-controls {
+      width: 100%;
+      max-width: 960px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 12px;
+      padding: 0 4px;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .hand-status {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #f59e0b;
+      box-shadow: 0 0 8px #f59e0b;
+    }
+
+    .dot.ready {
+      background: var(--ok);
+      box-shadow: 0 0 8px var(--ok);
+    }
+
+    @media (max-width: 640px) {
+      .hud-bar {
+        padding: 10px 14px;
+      }
+      .brand h1 {
+        font-size: 1.05rem;
+      }
+      .stat-pill {
+        padding: 5px 10px;
+      }
+      .stat-pill .value {
+        font-size: 1.1rem;
+      }
+      .rules-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Üst Skor ve Süre Çubuğu -->
+  <div class="hud-bar">
+    <div class="brand">
+      <span style="font-size: 1.5rem;">✨</span>
+      <h1>YILDIZ AVCISI</h1>
+    </div>
+
+    <div class="stats-container">
+      <div class="stat-pill score">
+        <span class="label">Puan</span>
+        <span class="value" id="score-el">0</span>
+      </div>
+      <div class="stat-pill timer">
+        <span class="label">Süre</span>
+        <span class="value" id="time-el">60</span>
+      </div>
+      <div class="stat-pill high">
+        <span class="label">Rekor</span>
+        <span class="value" id="highscore-el">0</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Ana Kamera & Oyun Alanı -->
+  <div class="stage-wrapper" id="stage-wrapper">
+    <video id="input-video" playsinline></video>
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Başlangıç / Oyun Sonu Ekranı -->
+    <div class="overlay" id="overlay">
+      <div class="overlay-card">
+        <h2 id="overlay-title">YILDIZ AVCISI</h2>
+        <p id="overlay-desc">
+          Kameranı aç ve <strong>işaret parmağının ucuyla</strong> ekranda beliren yıldızlara dokun! Asteroidlere dokunmamaya dikkat et.
+        </p>
+
+        <div class="rules-grid">
+          <div class="rule-item">
+            <span class="rule-icon">⭐</span>
+            <div class="rule-text">
+              <strong style="color: #facc15;">Yıldız (+10 Puan)</strong>
+              <span>İşaret parmağınla topla</span>
+            </div>
+          </div>
+          <div class="rule-item">
+            <span class="rule-icon">☄️</span>
+            <div class="rule-text">
+              <strong style="color: #ef4444;">Asteroid (-10 Puan)</strong>
+              <span>Dokunmaktan kaçın!</span>
+            </div>
+          </div>
+        </div>
+
+        <button class="primary" id="start-btn">Kamerayı Aç ve Başla</button>
+        <div class="status-msg" id="loading-msg"></div>
+        <div class="error-box" id="error-box"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Alt Durum ve Kontrol Butonları -->
+  <div class="bottom-controls">
+    <div class="hand-status">
+      <span class="dot" id="hand-dot"></span>
+      <span id="hand-status-text">Kamera bekleniyor...</span>
+    </div>
+
+    <div class="btn-row" style="margin-top: 0;">
+      <button class="secondary" id="sound-btn">🔊 Ses: Açık</button>
+      <button class="secondary" id="restart-hud-btn" style="display: none;">🔄 Yeniden Başlat</button>
+    </div>
+  </div>
+
+  <script>
+    // --- DOM ELEMANLARI ---
+    const videoEl = document.getElementById("input-video");
+    const canvas = document.getElementById("game-canvas");
+    const ctx = canvas.getContext("2d");
+    const stageWrapper = document.getElementById("stage-wrapper");
+
+    const scoreEl = document.getElementById("score-el");
+    const timeEl = document.getElementById("time-el");
+    const highScoreEl = document.getElementById("highscore-el");
+
+    const overlay = document.getElementById("overlay");
+    const overlayTitle = document.getElementById("overlay-title");
+    const overlayDesc = document.getElementById("overlay-desc");
+    const startBtn = document.getElementById("start-btn");
+    const loadingMsg = document.getElementById("loading-msg");
+    const errorBox = document.getElementById("error-box");
+
+    const handDot = document.getElementById("hand-dot");
+    const handStatusText = document.getElementById("hand-status-text");
+    const soundBtn = document.getElementById("sound-btn");
+    const restartHudBtn = document.getElementById("restart-hud-btn");
+
+    // --- OYUN DURUMU VE DEĞİŞKENLER ---
+    let score = 0;
+    let highScore = parseInt(localStorage.getItem("starCatcherHighScore") || "0", 10);
+    highScoreEl.textContent = highScore;
+
+    const GAME_DURATION = 60; // saniye
+    let timeLeft = GAME_DURATION;
+    let isPlaying = false;
+    let soundEnabled = true;
+
+    // İşaret parmağı ucu koordinatları (normalize 0..1, aynalanmış) ve izi
+    let fingerPos = null; // { x, y } piksel cinsinden
+    let fingerTrail = [];
+
+    // Sahnedeki nesneler, parçacıklar ve yüzen puan yazıları
+    let items = []; // { type: 'star' | 'asteroid', x, y, vx, vy, radius, rotation, rotSpeed, pulse }
+    let particles = []; // { x, y, vx, vy, color, alpha, size }
+    let floatingTexts = []; // { x, y, text, color, alpha, vy }
+
+    let lastFrameTime = 0;
+    let spawnTimer = 0;
+    let secondTimer = 0;
+
+    // --- SES SENTEZLEYİCİ (TONE.JS) ---
+    let synth = null;
+    function initAudio() {
+      if (!synth && typeof Tone !== "undefined") {
+        synth = new Tone.PolySynth(Tone.Synth).toDestination();
+        synth.volume.value = -8;
+      }
+    }
+
+    function playStarSound() {
+      if (!soundEnabled || !synth) return;
+      try {
+        if (Tone.context.state !== "running") Tone.start();
+        const now = Tone.now();
+        synth.triggerAttackRelease("C6", "16n", now);
+        synth.triggerAttackRelease("E6", "16n", now + 0.06);
+      } catch (e) {}
+    }
+
+    function playAsteroidSound() {
+      if (!soundEnabled || !synth) return;
+      try {
+        if (Tone.context.state !== "running") Tone.start();
+        const now = Tone.now();
+        synth.triggerAttackRelease("G2", "8n", now);
+        synth.triggerAttackRelease("C#2", "8n", now + 0.05);
+      } catch (e) {}
+    }
+
+    soundBtn.addEventListener("click", () => {
+      soundEnabled = !soundEnabled;
+      soundBtn.textContent = soundEnabled ? "🔊 Ses: Açık" : "🔇 Ses: Kapalı";
+    });
+
+    // --- RESPONSIVE CANVAS BOYUTLANDIRMA ---
+    function resizeCanvas() {
+      const rect = stageWrapper.getBoundingClientRect();
+      canvas.width = rect.width;
+      canvas.height = rect.height;
+    }
+    window.addEventListener("resize", resizeCanvas);
+    resizeCanvas();
+
+    // --- ÇİZİM YARDIMCILARI (VEKTÖREL YILDIZ & ASTEROİD) ---
+    function drawStarShape(cx, cy, spikes, outerRadius, innerRadius, rotation, pulse) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(rotation);
+      const scale = 1 + Math.sin(pulse) * 0.08;
+      ctx.scale(scale, scale);
+
+      // Dış parlama (glow)
+      ctx.shadowColor = "#facc15";
+      ctx.shadowBlur = 18;
+
+      ctx.beginPath();
+      let rot = (Math.PI / 2) * 3;
+      const step = Math.PI / spikes;
+      ctx.moveTo(0, -outerRadius);
+      for (let i = 0; i < spikes; i++) {
+        ctx.lineTo(Math.cos(rot) * outerRadius, Math.sin(rot) * outerRadius);
+        rot += step;
+        ctx.lineTo(Math.cos(rot) * innerRadius, Math.sin(rot) * innerRadius);
+        rot += step;
+      }
+      ctx.closePath();
+
+      const grad = ctx.createRadialGradient(0, 0, innerRadius * 0.2, 0, 0, outerRadius);
+      grad.addColorStop(0, "#fef9c3");
+      grad.addColorStop(0.5, "#facc15");
+      grad.addColorStop(1, "#ca8a04");
+
+      ctx.fillStyle = grad;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#fef08a";
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawAsteroidShape(item) {
+      const { x, y, radius, rotation, vertices } = item;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(rotation);
+
+      ctx.shadowColor = "#ef4444";
+      ctx.shadowBlur = 14;
+
+      ctx.beginPath();
+      vertices.forEach((v, idx) => {
+        const angle = (idx / vertices.length) * Math.PI * 2;
+        const r = radius * v;
+        const px = Math.cos(angle) * r;
+        const py = Math.sin(angle) * r;
+        if (idx === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      });
+      ctx.closePath();
+
+      const grad = ctx.createRadialGradient(-radius * 0.25, -radius * 0.25, radius * 0.1, 0, 0, radius);
+      grad.addColorStop(0, "#7f1d1d");
+      grad.addColorStop(0.6, "#451a1a");
+      grad.addColorStop(1, "#1c1917");
+
+      ctx.fillStyle = grad;
+      ctx.fill();
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = "#f87171";
+      ctx.stroke();
+
+      // Krater detayları
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+      ctx.beginPath();
+      ctx.arc(-radius * 0.25, -radius * 0.15, radius * 0.22, 0, Math.PI * 2);
+      ctx.arc(radius * 0.28, radius * 0.22, radius * 0.16, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    // --- NESNE OLUŞTURMA VE EFEKTLER ---
+    function spawnItem() {
+      const w = canvas.width;
+      const h = canvas.height;
+      // %62 Yıldız, %38 Asteroid olasılığı
+      const isStar = Math.random() < 0.62;
+      const radius = isStar ? Math.max(24, w * 0.032) : Math.max(28, w * 0.038);
+
+      // Kenarlardan veya üstten rastgele giriş
+      const edge = Math.floor(Math.random() * 3); // 0: üst, 1: sol, 2: sağ
+      let x, y, vx, vy;
+      const speedBase = 110 + (GAME_DURATION - timeLeft) * 1.8; // Süre ilerledikçe hızlanır
+
+      if (edge === 0) {
+        x = radius + Math.random() * (w - radius * 2);
+        y = -radius;
+        vx = (Math.random() - 0.5) * speedBase * 0.9;
+        vy = speedBase * (0.75 + Math.random() * 0.5);
+      } else if (edge === 1) {
+        x = -radius;
+        y = radius + Math.random() * (h * 0.65);
+        vx = speedBase * (0.8 + Math.random() * 0.45);
+        vy = (Math.random() - 0.2) * speedBase * 0.7;
+      } else {
+        x = w + radius;
+        y = radius + Math.random() * (h * 0.65);
+        vx = -speedBase * (0.8 + Math.random() * 0.45);
+        vy = (Math.random() - 0.2) * speedBase * 0.7;
+      }
+
+      // Asteroid için engebeli köşe oranları
+      const vertices = [];
+      const vertexCount = 9;
+      for (let i = 0; i < vertexCount; i++) {
+        vertices.push(0.78 + Math.random() * 0.35);
+      }
+
+      items.push({
+        type: isStar ? "star" : "asteroid",
+        x,
+        y,
+        vx,
+        vy,
+        radius,
+        rotation: Math.random() * Math.PI * 2,
+        rotSpeed: (Math.random() - 0.5) * 3.2,
+        pulse: Math.random() * Math.PI * 2,
+        vertices
+      });
+    }
+
+    function createExplosion(x, y, color, count = 18) {
+      for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 60 + Math.random() * 220;
+        particles.push({
+          x,
+          y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          color,
+          alpha: 1,
+          size: 3 + Math.random() * 5
+        });
+      }
+    }
+
+    function addFloatingText(x, y, text, color) {
+      floatingTexts.push({
+        x,
+        y,
+        text,
+        color,
+        alpha: 1,
+        vy: -75
+      });
+    }
+
+    // --- OYUN DÖNGÜSÜ ---
+    function startGame() {
+      score = 0;
+      timeLeft = GAME_DURATION;
+      items = [];
+      particles = [];
+      floatingTexts = [];
+      spawnTimer = 0;
+      secondTimer = 0;
+      isPlaying = true;
+
+      scoreEl.textContent = score;
+      timeEl.textContent = timeLeft;
+      overlay.classList.add("hidden");
+      restartHudBtn.style.display = "inline-block";
+    }
+
+    function endGame() {
+      isPlaying = false;
+      if (score > highScore) {
+        highScore = score;
+        localStorage.setItem("starCatcherHighScore", String(highScore));
+        highScoreEl.textContent = highScore;
+      }
+
+      overlayTitle.textContent = "SÜRE DOLDU!";
+      overlayDesc.innerHTML = `Oyun tamamlandı! Toplam Puanınız: <strong style="color:#facc15; font-size:1.3rem;">${score}</strong><br>Rekor: <strong style="color:#22c55e;">${highScore}</strong>`;
+      startBtn.textContent = "Tekrar Oyna";
+      loadingMsg.textContent = "";
+      overlay.classList.remove("hidden");
+    }
+
+    function updateAndDraw(timestamp) {
+      if (!lastFrameTime) lastFrameTime = timestamp;
+      const dt = Math.min((timestamp - lastFrameTime) / 1000, 0.1);
+      lastFrameTime = timestamp;
+
+      const w = canvas.width;
+      const h = canvas.height;
+
+      // 1. Arka plan (Kamera görüntüsü varsa aynalanmış ve hafif karartılmış çiz)
+      ctx.clearRect(0, 0, w, h);
+      if (videoEl.readyState >= 2) {
+        ctx.save();
+        ctx.translate(w, 0);
+        ctx.scale(-1, 1);
+        ctx.drawImage(videoEl, 0, 0, w, h);
+        ctx.restore();
+
+        // Yıldız ve asteroidlerin net görünmesi için hafif uzay filtresi
+        ctx.fillStyle = "rgba(5, 10, 25, 0.38)";
+        ctx.fillRect(0, 0, w, h);
+      } else {
+        ctx.fillStyle = "#060b19";
+        ctx.fillRect(0, 0, w, h);
+      }
+
+      if (isPlaying) {
+        // Süre sayacı
+        secondTimer += dt;
+        if (secondTimer >= 1) {
+          secondTimer -= 1;
+          timeLeft--;
+          timeEl.textContent = Math.max(0, timeLeft);
+          if (timeLeft <= 0) {
+            endGame();
+          }
+        }
+
+        // Yeni yıldız/asteroid üretimi
+        spawnTimer += dt;
+        const spawnInterval = Math.max(0.45, 0.95 - (GAME_DURATION - timeLeft) * 0.007);
+        if (spawnTimer >= spawnInterval) {
+          spawnTimer = 0;
+          spawnItem();
+        }
+
+        // Nesneleri güncelle ve işaret parmağı çarpışmasını kontrol et
+        for (let i = items.length - 1; i >= 0; i--) {
+          const item = items[i];
+          item.x += item.vx * dt;
+          item.y += item.vy * dt;
+          item.rotation += item.rotSpeed * dt;
+          item.pulse += dt * 5;
+
+          // Ekran dışına çıktıysa sil
+          if (
+            item.x < -item.radius * 2 ||
+            item.x > w + item.radius * 2 ||
+            item.y > h + item.radius * 2
+          ) {
+            items.splice(i, 1);
+            continue;
+          }
+
+          // İşaret parmağı dokunma kontrolü
+          if (fingerPos) {
+            const dx = fingerPos.x - item.x;
+            const dy = fingerPos.y - item.y;
+            const dist = Math.hypot(dx, dy);
+            const touchRadius = item.radius + 16; // Parmak ucu toleransı
+
+            if (dist <= touchRadius) {
+              if (item.type === "star") {
+                score += 10;
+                playStarSound();
+                createExplosion(item.x, item.y, "#facc15", 20);
+                addFloatingText(item.x, item.y, "+10", "#facc15");
+              } else {
+                score -= 10;
+                playAsteroidSound();
+                createExplosion(item.x, item.y, "#ef4444", 24);
+                addFloatingText(item.x, item.y, "-10", "#ef4444");
+              }
+              scoreEl.textContent = score;
+              items.splice(i, 1);
+              continue;
+            }
+          }
+
+          // Nesneyi çiz
+          if (item.type === "star") {
+            drawStarShape(item.x, item.y, 5, item.radius, item.radius * 0.46, item.rotation, item.pulse);
+          } else {
+            drawAsteroidShape(item);
+          }
+        }
+      }
+
+      // Parçacık efektlerini güncelle ve çiz
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.alpha -= dt * 1.8;
+        if (p.alpha <= 0) {
+          particles.splice(i, 1);
+          continue;
+        }
+        ctx.save();
+        ctx.globalAlpha = p.alpha;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Yüzen +10 / -10 puan yazılarını çiz
+      for (let i = floatingTexts.length - 1; i >= 0; i--) {
+        const ft = floatingTexts[i];
+        ft.y += ft.vy * dt;
+        ft.alpha -= dt * 1.3;
+        if (ft.alpha <= 0) {
+          floatingTexts.splice(i, 1);
+          continue;
+        }
+        ctx.save();
+        ctx.globalAlpha = ft.alpha;
+        ctx.font = "900 28px Inter, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillStyle = ft.color;
+        ctx.shadowColor = "rgba(0,0,0,0.85)";
+        ctx.shadowBlur = 8;
+        ctx.fillText(ft.text, ft.x, ft.y);
+        ctx.restore();
+      }
+
+      // İşaret Parmağı İmleci ve Işık İzi
+      if (fingerPos) {
+        fingerTrail.push({ x: fingerPos.x, y: fingerPos.y, alpha: 1 });
+        if (fingerTrail.length > 14) fingerTrail.shift();
+
+        // Parmak izi çizgisi
+        for (let i = 0; i < fingerTrail.length; i++) {
+          const pt = fingerTrail[i];
+          const ratio = (i + 1) / fingerTrail.length;
+          ctx.save();
+          ctx.globalAlpha = ratio * 0.45;
+          ctx.fillStyle = "#38bdf8";
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, ratio * 12, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // İşaret parmağı ucu hedef halkası
+        ctx.save();
+        ctx.shadowColor = "#38bdf8";
+        ctx.shadowBlur = 20;
+        ctx.beginPath();
+        ctx.arc(fingerPos.x, fingerPos.y, 16, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(56, 189, 248, 0.35)";
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = "#ffffff";
+        ctx.stroke();
+
+        // Merkez nokta
+        ctx.beginPath();
+        ctx.arc(fingerPos.x, fingerPos.y, 5, 0, Math.PI * 2);
+        ctx.fillStyle = "#38bdf8";
+        ctx.fill();
+        ctx.restore();
+      } else {
+        fingerTrail = [];
+      }
+
+      requestAnimationFrame(updateAndDraw);
+    }
+
+    // --- MEDIAPIPE HANDS EL TAKİBİ KURULUMU ---
+    let hands = null;
+    let camera = null;
+    let cameraInitialized = false;
+
+    function onHandResults(results) {
+      if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+        const landmarks = results.multiHandLandmarks[0];
+        // Landmark 8: İşaret parmağı ucu (INDEX_FINGER_TIP)
+        const indexTip = landmarks[8];
+        // Görüntü aynalandığı için X koordinatını (1 - x) olarak alıyoruz
+        fingerPos = {
+          x: (1 - indexTip.x) * canvas.width,
+          y: indexTip.y * canvas.height
+        };
+        handDot.classList.add("ready");
+        handStatusText.textContent = "İşaret parmağı algılandı (Aktif)";
+      } else {
+        fingerPos = null;
+        handDot.classList.remove("ready");
+        handStatusText.textContent = "Elinizi kameraya gösterin...";
+      }
+    }
+
+    async function initCameraAndGame() {
+      initAudio();
+      errorBox.style.display = "none";
+
+      if (cameraInitialized) {
+        startGame();
+        return;
+      }
+
+      startBtn.disabled = true;
+      loadingMsg.textContent = "Kamera ve yapay zeka el takibi başlatılıyor...";
+
+      try {
+        hands = new Hands({
+          locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+        });
+
+        hands.setOptions({
+          maxNumHands: 1,
+          modelComplexity: 1,
+          minDetectionConfidence: 0.65,
+          minTrackingConfidence: 0.6
+        });
+
+        hands.onResults(onHandResults);
+
+        camera = new Camera(videoEl, {
+          onFrame: async () => {
+            if (hands) {
+              await hands.send({ image: videoEl });
+            }
+          },
+          width: 640,
+          height: 480
+        });
+
+        await camera.start();
+        cameraInitialized = true;
+        loadingMsg.textContent = "";
+        startGame();
+      } catch (err) {
+        startBtn.disabled = false;
+        loadingMsg.textContent = "";
+        errorBox.textContent = "Kamera başlatılamadı. Tarayıcıdan kamera izni verdiğinizden ve sayfayı HTTPS veya localhost üzerinden açtığınızdan emin olun.";
+        errorBox.style.display = "block";
+      }
+    }
+
+    // Fare desteği (Kamera test edilemeyen durumlar için yedek)
+    canvas.addEventListener("mousemove", (e) => {
+      if (!cameraInitialized && isPlaying) {
+        const rect = canvas.getBoundingClientRect();
+        fingerPos = {
+          x: e.clientX - rect.left,
+          y: e.clientY - rect.top
+        };
+      }
+    });
+
+    startBtn.addEventListener("click", initCameraAndGame);
+    restartHudBtn.addEventListener("click", startGame);
+
+    window.onload = function () {
+      resizeCanvas();
+      requestAnimationFrame(updateAndDraw);
+    };
+  </script>
+</body>
+</html>
